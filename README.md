@@ -142,7 +142,7 @@ The **painter** has a brush, restore-original brush, fill, eraser, text, image p
 
 **Other platforms.** The same program builds for Linux and macOS (see below). It serves the editor on `127.0.0.1` and opens your default browser.
 
-**Browser-only version.** `scripts/build.py` also writes `build/bigs2-editor-browser.html`, a single self-contained page. Open it in Chrome or Edge and choose the game files to edit. Edits are downloaded as files instead of being saved into the game folder.
+**Browser-only version.** `scripts/build.py` also writes `build/The-Bigs2-Editor-browser.html`, a single self-contained page. Open it in Chrome or Edge and choose the game files to edit. Edits are downloaded as files instead of being saved into the game folder.
 
 ### Command-line options
 
@@ -160,8 +160,8 @@ The **painter** has a brush, restore-original brush, fill, eraser, text, image p
 **Requirements:** [Go](https://go.dev/dl/) 1.24 or newer, [Node.js](https://nodejs.org/) 20 or newer, and Python 3.
 
 ```bash
-git clone https://github.com/kn1meR/bigs2-editor.git
-cd bigs2-editor
+git clone https://github.com/kn1meR/The-Bigs2-Editor.git
+cd The-Bigs2-Editor
 
 # 1. Install the interface libraries (once)
 cd ui && npm ci && cd ..
