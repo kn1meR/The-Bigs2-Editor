@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en" class="wa-theme-default wa-dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bigs 2 Editor</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1d2e'/%3E%3Ccircle cx='32' cy='32' r='19' fill='%23edeeef'/%3E%3Cpath d='M20 18c6 7 6 21 0 28M44 18c-6 7-6 21 0 28' stroke='%23d2393e' stroke-width='3' fill='none'/%3E%3Cpath d='M6 52 58 40' stroke='%23ef7f5a' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+ <aside class="side">
+  <div class="brand"><b>Bigs <em>2</em> Editor</b><span id="brandSub">PS3 game files</span></div>
+  <nav class="nav" id="nav" aria-label="Sections"></nav>
+  <div class="foot" id="foot"></div>
+ </aside>
+ <div class="mainwrap">
+  <div class="top">
+   <span class="crumb" id="crumb"></span>
+   <h1 id="title">Overview</h1>
+   <span class="grow"></span>
+   <button id="bSearch" class="searchbtn" title="Search everything (Ctrl+K)"><span>Search players, teams, files…</span><kbd>Ctrl</kbd><kbd>K</kbd></button>
+   <span class="grow"></span>
+   <span class="path" id="path"></span>
+   <button id="bUndo" class="ghost tbtn" disabled title="Undo (Ctrl+Z)">Undo</button>
+   <button id="bHist" class="ghost tbtn" disabled title="Change history: undo back to any point">History</button>
+   <button id="bReview" class="ghost tbtn" title="See every change and any problems">Review</button>
+   <button id="bSave" class="pri savebtn tbtn" disabled title="Save all changes (Ctrl+S)">Save all</button>
+   <button id="bHelp" class="ghost tbtn icon" title="Help"></button>
+  </div>
+  <main id="main"><div class="wrap"><p class="note"><span class="spin"></span> Loading…</p></div></main>
+ </div>
+</div>
+<wa-toast id="toast" placement="bottom-end"></wa-toast>
+<input type="file" id="fin" multiple hidden>
+<script src="ui.js"></script>
+<script src="core.js" id="corejs"></script>
+<script src="imged.js"></script>
+<script src="face3d.js"></script>
+<script src="player3d.js"></script>
+<script src="atrac3.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
