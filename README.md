@@ -1,6 +1,6 @@
 <div align="center">
 
-# Bigs 2 Editor
+# The Bigs 2 Editor
 
 **An all-in-one editor for _The Bigs 2_ (PS3, BLUS30280) game files, for use with the RPCS3 emulator.**
 
@@ -228,20 +228,6 @@ See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for details. See **[docs/GA
 
 ---
 
-## Tests
-
-`tests/e2e/` holds Playwright tests that drive the real editor in Chrome against a copy of the game's data folder. They are developer tests: you need your own game files, and they modify those files and restore them from the editor's backups between tests, so **use a copy**.
-
-```bash
-pip install playwright && python3 -m playwright install chromium
-export B2E_DATA="/path/to/a/COPY/of/PS3_GAME/USRDIR/data"
-tests/e2e/run_server.sh        # builds and starts the editor on port 18765
-tests/e2e/run_all.sh           # runs every test; results in tests/e2e/out/results.log
-```
-
-See [tests/e2e/README.md](tests/e2e/README.md) for the environment variables.
-
----
 
 ## Contributing
 
