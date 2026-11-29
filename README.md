@@ -160,7 +160,7 @@ The **painter** has a brush, restore-original brush, fill, eraser, text, image p
 **Requirements:** [Go](https://go.dev/dl/) 1.24 or newer, [Node.js](https://nodejs.org/) 20 or newer, and Python 3.
 
 ```bash
-git clone https://github.com/<you>/bigs2-editor.git
+git clone https://github.com/kn1meR/bigs2-editor.git
 cd bigs2-editor
 
 # 1. Install the interface libraries (once)
