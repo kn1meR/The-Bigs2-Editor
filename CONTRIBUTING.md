@@ -33,6 +33,6 @@ If you work out what a byte or field does, add it to [docs/GAME-DATA.md](docs/GA
 
 ## Pull requests
 
-- Keep each PR to one change, and describe what you tested in game (RPCS3) if anything.
+- Keep each PR to one change, and describe what you tested in game (RPCS3, or Xenia / The Bigs 2 Recompiled for Xbox 360 data) if anything.
 - Run the end-to-end tests that touch your area (`tests/e2e/`), against a copy of your game data.
 - Match the existing style: compact code, and plain-English interface text written for players rather than programmers.

@@ -2,6 +2,15 @@
 
 All notable changes to Bigs 2 Editor, newest first. Point releases inside an entry (for example "1.4.1: …") are noted inline.
 
+## Unreleased
+
+Xbox 360 game files. The editor now also works on the Xbox 360 version's `data` folder (Xenia, or the PC port The Bigs 2 Recompiled). It detects the version and shows *Xbox 360 game files* under its name.
+
+- Textures: reads and writes the Xbox 360 GPU layout (tiled, byte-swapped, padded mip levels and packed mip tails) for every format the game uses. This includes the Xbox 360 normal-map formats DXN and CTX1. The 16-bit float stadium textures are view-only.
+- 3D: players, uniforms, heads and ballparks render from the Xbox 360 models (their `D3DVertexDesc` vertex layouts).
+- Sound: XMA recordings play and export as WAV through a new decoder (`web/xma.js`, a port of FFmpeg's, LGPL). Muting adds a short silent XMA packet where a bank has none. Repointing keeps the play length the Xbox 360 `cache.big` records carry.
+- The game folder search also looks for `game/data` (The Bigs 2 Recompiled's layout).
+
 ## 2.2.2
 
 The texture painter opens with the brush's settings showing (before, the settings panel stayed empty until you picked another tool).

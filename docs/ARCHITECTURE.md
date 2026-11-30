@@ -14,7 +14,7 @@ Bigs 2 Editor is a small Go server plus a browser interface. The interface does 
 │           speech tables, audio banks, cache.big)     │
 │ app.js    screens, undo/history, review, recovery    │
 │ player3d  WebGL: players, uniforms, heads, ballparks │
-│ imged     painter        atrac3   audio decoder      │
+│ imged     painter        atrac3, xma  audio decoders │
 │ ui.js     Web Awesome, Lucide, Fuse, CodeMirror,     │
 │           TanStack Virtual, SortableJS, face-api     │
 └──────────────────────────────────────────────────────┘
@@ -61,6 +61,8 @@ The page runs entirely from the embedded files, with no network access. `scripts
   - Helper passes: `shot()` for PNG renders, and `uvShot()` (mode 4 packs texture coordinates into RGB) used by *Face from photo* to map screen points onto the head texture.
 - **`imged.js`:** the texture painter.
 - **`atrac3.js`:** ATRAC3 decoder (a port of FFmpeg's, LGPL). Banks are decoded to PCM for playback and WAV export.
+- **`xma.js`:** XMA2 decoder for the Xbox 360 version's banks (a port of the XMA path of FFmpeg's WMA Pro decoder, LGPL; its output matches FFmpeg's to float rounding). It also builds the silent packet used to mute cues.
+- **Xbox 360 data:** detected from the sound banks (recordings named `<n>.xma`) and from each texture's header (version 5). `core.js` converts textures to and from the Xbox 360 GPU layout (`x360Levels`, `x360GetLevel`/`x360SetLevel`) and reads models' `D3DVertexDesc`; `app.js` switches the sound screens to XMA (`AUD_XMA`). See *Xbox 360 version* in `GAME-DATA.md`.
 - **`ui.js` / `ui.css`:** built from `ui/src` by esbuild, exposed as `window.UI`.
   - `UI.icon` and `UI.svg` (Lucide), `UI.toast`, `UI.paletteOpen` (Fuse.js command palette), `UI.codeEditor` (CodeMirror 6), `UI.keys` (tinykeys).
   - `UI.vlist` (TanStack Virtual lists for players, strings and audio cues), `UI.sortable` (SortableJS in swap mode for rosters).

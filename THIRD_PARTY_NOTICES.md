@@ -14,8 +14,9 @@ Bigs 2 Editor bundles the following open-source software. Running `ui/build.mjs`
 | [face-api](https://github.com/vladmandic/face-api) (`@vladmandic/face-api`), including its TensorFlow.js runtime and pretrained tiny face detector and 68-point landmark models | 1.7.15 | MIT (TensorFlow.js: Apache-2.0) | Face landmarks in *Face from photo* |
 | [esbuild](https://esbuild.github.io) (build tool only, not shipped) | 0.28 | MIT | Bundling |
 | ATRAC3 decoder ported from [FFmpeg](https://ffmpeg.org) (`web/atrac3.js`) | n/a | LGPL-2.1-or-later | Playing the game's announcer and music banks |
+| XMA decoder ported from [FFmpeg](https://ffmpeg.org)'s WMA Pro decoder (`web/xma.js`) | n/a | LGPL-2.1-or-later | Playing the Xbox 360 version's sound banks |
 
-The full LGPL 2.1 text is in [LICENSES/LGPL-2.1.txt](LICENSES/LGPL-2.1.txt). `web/atrac3.js` is a separate module. You may replace or modify it independently of the rest of the program.
+The full LGPL 2.1 text is in [LICENSES/LGPL-2.1.txt](LICENSES/LGPL-2.1.txt). `web/atrac3.js` and `web/xma.js` are separate modules. You may replace or modify them independently of the rest of the program.
 
 ## Game content
 

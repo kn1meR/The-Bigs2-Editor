@@ -379,6 +379,13 @@ async function unwrapBCG(b){return getStr(b,0,8)==='BCG3ZIPd'?zInflate(b.subarra
 /* an item inside playerbodies.big / hatsandfaceparts.big: 4-byte BE length + zlib */
 async function itemRaw(d){return d.length>6&&d[4]===0x78?zInflate(d.subarray(4)):d}
 const f32be=(b,o)=>new DataView(b.buffer,b.byteOffset+o,4).getFloat32(0);
+/* Xbox 360 models describe vertices with D3DVERTEXELEMENT9 {u16 stream, u16 offset, u32 type, u8 method, usage, usage index}
+   instead of the PS3's GCMVertexDesc; mapped here to the same attribute slots (0 position, 1 blend weights, 2 normal,
+   7 blend indices, 8+ texture coordinates). The data itself is big-endian floats and bytes, as on PS3. */
+const D3D_DECL={0x2a23b9:{t:2,n:3},0x2c23a5:{t:2,n:2},0x1a23a6:{t:2,n:4},0x1a2086:{t:4,n:4},0x1a2286:{t:4,n:4},0x182886:{t:4,n:4}};
+function d3dAttrs(d,attrs){for(let i=0;i+12<=d.length;i+=12){const stream=rd16(d,i);if(stream===0xff)break;if(stream)continue;
+    const f=D3D_DECL[rd32(d,i+4)],usage=d[i+9],idx=d[i+10],slot=usage===0&&!idx?0:usage===1?1:usage===2?7:usage===3&&!idx?2:usage===5?8+idx:-1;
+    if(f&&slot>=0&&!attrs[slot])attrs[slot]={t:f.t,n:f.n,o:rd16(d,i+2)}}}
 function parseModel(raw){
   const E=readContainer(raw),P=E.has('persistent.big')?readContainer(E.get('persistent.big').data):new Map();
   const shapes={},names=new Set();for(const k of E.keys()){const m=k.match(/^(.*) Vertices \d+$/);if(m)names.add(m[1])}
@@ -386,7 +393,9 @@ function parseModel(raw){
   for(const s of names){const vbs=[];
     for(let k=0;E.has(`${s} Vertices ${k}`);k++){if(!E.has(`${s} Indices ${k}`)){vbs.push({v:new Uint8Array(0),ib:new Uint8Array(0),attrs:{},stride:1,n:0});continue}const v=E.get(`${s} Vertices ${k}`).data,ib=E.get(`${s} Indices ${k}`).data,desc=P.get(`${s} GCMVertexDesc ${k}`),attrs={};
       if(desc){for(let i=0;i+8<=desc.size;i+=8){const d=desc.data,a=d[i+1];if(a===0xff)break;attrs[a]={t:d[i+2],n:d[i+3],o:d[i+4]}}}
+      const xd=!desc&&P.get(`${s} D3DVertexDesc ${k}`);if(xd)d3dAttrs(xd.data,attrs);
       let stride=0;for(const a of Object.values(attrs))stride=Math.max(stride,a.o+a.n*(TS[a.t]||4));
+      const vh=xd&&P.get(`${s} VBHeader`);if(vh&&vh.size>=56*(k+1)&&rd32(vh.data,56*k+44))stride=rd32(vh.data,56*k+44); // Xbox 360: {name[36], -1, count, stride, 0, 0}
       if(!stride){let mx=0;for(let i=0;i<ib.length;i+=2)mx=Math.max(mx,rd16(ib,i));stride=Math.round(v.length/(mx+1));attrs[0]={t:2,n:3,o:0};attrs[8]={t:2,n:2,o:12};if(stride>=40)attrs[2]={t:2,n:3,o:28}}
       vbs.push({v,ib,attrs,stride,n:Math.floor(v.length/stride)})}
     const draws=[],cb=P.get(s+' CommandBuffer'),rs=P.get(s+' RenderStrip');
@@ -509,12 +518,93 @@ function skinInto(sk,D,xf,mirror,pos,nrm){const {P,N,Wt,J,n}=sk,nd=D?D.length:0;
     if(xf){const X=xf[0]*x+xf[4]*y+xf[8]*z+xf[12],Y=xf[1]*x+xf[5]*y+xf[9]*z+xf[13],Z=xf[2]*x+xf[6]*y+xf[10]*z+xf[14];x=X;y=Y;z=Z;
       const NX=xf[0]*nx+xf[4]*ny+xf[8]*nz,NY=xf[1]*nx+xf[5]*ny+xf[9]*nz,NZ=xf[2]*nx+xf[6]*ny+xf[10]*nz;nx=NX;ny=NY;nz=NZ}
     const l=Math.hypot(nx,ny,nz)||1,s=mirror?-1:1;pos[i*3]=s*x;pos[i*3+1]=y;pos[i*3+2]=z;nrm[i*3]=s*nx/l;nrm[i*3+1]=ny/l;nrm[i*3+2]=nz/l}}
-function texInfo(raw){ // 0x30-byte big-endian texture header; raw[8]: 0x08 DXT1, 0x0a DXT5, 0x00 ARGB8888
+function texInfo(raw){ // 0x30-byte big-endian texture header; raw[0]: 3 PS3, 5 Xbox 360; raw[8]: 0x08 DXT1, 0x0a DXT5, 0x00 ARGB8888
   const w=rd16(raw,4),h=rd16(raw,6),code=raw[8],mips=raw[10],dataOff=rd32(raw,0x18),dataLen=rd32(raw,0x1c);
+  if(raw[0]===5){const bw=X360_BLOCK.has(code)?4:1;
+    return {w,h,fmt:X360_FMT[code]||'?',code,mips,dataOff,dataLen,x360:true,tiled:(raw[3]&2)!==0,bw,bpb:bw*bw*raw[11]/8}}
   const fmt=code===8?'DXT1':code===10?'DXT5':code===0?'ARGB':'?';
   return {w,h,fmt,code,mips,dataOff,dataLen};
 }
-const isTexRaw=r=>r.length>=0x30&&r[0]===3&&r[1]===1&&r[2]===1;
+const isTexRaw=r=>r.length>=0x30&&(r[0]===3||r[0]===5)&&r[1]===1&&r[2]===1;
+/* ===== Xbox 360 textures (header version 5) =====
+   Same header as PS3 plus raw[3] bit 1 = tiled and raw[11] = bits per pixel. The data is in the Xenos GPU layout:
+   - values are big-endian: 32/16/64-bit texels read as such; DXT-style blocks need their 16-bit words swapped;
+   - tiled textures are stored in 32x32-block tiles; linear rows are padded to 256 bytes;
+   - every level is padded to 32x32 blocks and 4 KB; mips use power-of-two sizes and follow the base;
+   - levels of 16 texels or smaller (in either direction) are packed together into one "mip tail".
+   The rules follow Xenia's texture_util.cc (GetGuestTextureLayout, GetPackedMipOffset, GetTiledOffset2D); they
+   reproduce the data size of every texture in the game. */
+const X360_FMT={0:'ARGB',1:'XRGB',3:'RGB565',8:'DXT1',10:'DXT5',19:'RGBA16F',27:'DXN',28:'CTX1'};
+const X360_BLOCK=new Set([8,10,27,28]);
+const xLog2c=v=>{let l=0;while((1<<l)<v)l++;return l},xAlign=(v,a)=>Math.ceil(v/a)*a;
+function xTiledOff(x,y,pitch,l2){pitch=xAlign(pitch,32); // byte offset of block (x,y) in a tiled surface with a pitch of `pitch` blocks
+  const macro=((x>>5)+(y>>5)*(pitch>>5))<<(l2+7),micro=((x&7)+((y&0xE)<<2))<<l2,o=macro+((micro&~0xF)<<1)+(micro&0xF)+((y&1)<<4);
+  return ((o&~0x1FF)<<3)+((y&16)<<7)+((o&0x1C0)<<2)+(((((y&8)>>2)+(x>>3))&3)<<6)+(o&0x3F)}
+function xPackedOff(w,h,mip){ // texel offset of a mip inside the packed mip tail
+  const lw=xLog2c(w),lh=xLog2c(h),pm=mip-Math.max(0,Math.min(lw,lh)-4);
+  if(pm<3)return lw>lh?[0,16>>pm]:[16>>pm,0];
+  const o=(1<<((lw>lh?lw:lh)-(mip-pm)))>>(pm-2);return lw>lh?[o,0]:[0,o]}
+function x360Levels(inf){ // every level: its size and where its blocks are {w,h,off,pitch (blocks),x0,y0 (blocks)}; .total = data size
+  const {w,h,bw,bpb,tiled}=inf,maxL=Math.max(0,inf.mips-1),packedL=Math.max(0,xLog2c(Math.min(w,h))-4);
+  const mipPitch=t=>{const p=xAlign(Math.ceil(t/bw),32);return tiled?p:xAlign(p*bpb,256)/bpb},rows=t=>xAlign(Math.ceil(t/bw),32);
+  const areas=[];let off=0;const area=(pitch,r)=>{const a={off,pitch};off+=xAlign(pitch*bpb*r,4096);areas.push(a);return a};
+  if(packedL===0)area(mipPitch(1<<xLog2c(w)),rows(1<<xLog2c(h))); // all of it is one tail, stored at power-of-two size
+  else{area(xAlign(Math.ceil(w/bw),tiled?32:Math.max(32,256/bpb)),rows(h));
+    for(let l=1;l<=Math.min(maxL,packedL);l++)area(mipPitch(Math.max(1,(1<<xLog2c(w))>>l)),rows(Math.max(1,(1<<xLog2c(h))>>l)))}
+  const L=[];for(let l=0;l<=maxL;l++){const a=areas[Math.min(l,packedL,areas.length-1)];let x0=0,y0=0;
+    if(l>=packedL){const [px,py]=xPackedOff(w,h,l);x0=px/bw|0;y0=py/bw|0}
+    L.push({l,w:Math.max(1,w>>l),h:Math.max(1,h>>l),off:a.off,pitch:a.pitch,x0,y0})}
+  L.total=off;return L}
+function xSwap16(b){const o=new Uint8Array(b.length);for(let i=0;i+1<b.length;i+=2){o[i]=b[i+1];o[i+1]=b[i]}return o}
+function x360GetLevel(inf,data,lv){ // the level's blocks, row by row, in PC/PS3 byte order
+  const {bpb}=inf,nx=Math.ceil(lv.w/inf.bw),ny=Math.ceil(lv.h/inf.bw),out=new Uint8Array(nx*ny*bpb),l2=Math.log2(bpb);
+  for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){const X=x+lv.x0,Y=y+lv.y0,s=lv.off+(inf.tiled?xTiledOff(X,Y,lv.pitch,l2):(Y*lv.pitch+X)*bpb);
+    if(s+bpb<=data.length)out.set(data.subarray(s,s+bpb),(y*nx+x)*bpb)}
+  return inf.bw===4?xSwap16(out):out}
+function x360SetLevel(inf,data,lv,blocks){if(inf.bw===4)blocks=xSwap16(blocks);
+  const {bpb}=inf,nx=Math.ceil(lv.w/inf.bw),ny=Math.ceil(lv.h/inf.bw),l2=Math.log2(bpb);
+  for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){const X=x+lv.x0,Y=y+lv.y0,d=lv.off+(inf.tiled?xTiledOff(X,Y,lv.pitch,l2):(Y*lv.pitch+X)*bpb);
+    data.set(blocks.subarray((y*nx+x)*bpb,(y*nx+x+1)*bpb),d)}}
+function bc4Decode(d,o){const a0=d[o],a1=d[o+1],pal=[a0,a1]; // one BC4 (DXT5 alpha) block -> 16 values
+  if(a0>a1)for(let i=1;i<7;i++)pal.push(((7-i)*a0+i*a1)/7|0);else{for(let i=1;i<5;i++)pal.push(((5-i)*a0+i*a1)/5|0);pal.push(0,255)}
+  const lo=d[o+2]|(d[o+3]<<8)|(d[o+4]<<16),hi=d[o+5]|(d[o+6]<<8)|(d[o+7]<<16),v=[];for(let i=0;i<16;i++)v.push(pal[i<8?(lo>>(3*i))&7:(hi>>(3*(i-8)))&7]);return v}
+function bc4Encode(v,out,o){let mn=255,mx=0;for(const x of v){if(x<mn)mn=x;if(x>mx)mx=x}out[o]=mx;out[o+1]=mn;const pal=[mx,mn];for(let i=1;i<7;i++)pal.push(((7-i)*mx+i*mn)/7);
+  let lo=0,hi=0;v.forEach((x,i)=>{let best=0,bd=1e9;if(mx!==mn)for(let s=0;s<8;s++){const e=Math.abs(x-pal[s]);if(e<bd){bd=e;best=s}}if(i<8)lo|=best<<(3*i);else hi|=best<<(3*(i-8))});
+  out[o+2]=lo&255;out[o+3]=(lo>>8)&255;out[o+4]=(lo>>16)&255;out[o+5]=hi&255;out[o+6]=(hi>>8)&255;out[o+7]=(hi>>16)&255}
+const blkTexels=(px,w,h,bx,by,k)=>{const v=[];for(let i=0;i<16;i++){const x=Math.min(w-1,bx*4+(i&3)),y=Math.min(h-1,by*4+(i>>2));v.push(px[(y*w+x)*4+k])}return v};
+function decodeDXN(d,w,h){ // two BC4 blocks (X then Y) per 4x4; decoded as X,Y in red/green, blue 0 (the editor's "rg" normal map layout)
+  const o=new Uint8ClampedArray(w*h*4),bw=Math.ceil(w/4),bh=Math.ceil(h/4);
+  for(let by=0;by<bh;by++)for(let bx=0;bx<bw;bx++){const b=(by*bw+bx)*16,X=bc4Decode(d,b),Y=bc4Decode(d,b+8);
+    for(let i=0;i<16;i++){const x=bx*4+(i&3),y=by*4+(i>>2);if(x>=w||y>=h)continue;const q=(y*w+x)*4;o[q]=X[i];o[q+1]=Y[i];o[q+2]=0;o[q+3]=255}}return o}
+function encodeDXN(px,w,h){const bw=Math.ceil(w/4),bh=Math.ceil(h/4),out=new Uint8Array(bw*bh*16);
+  for(let by=0;by<bh;by++)for(let bx=0;bx<bw;bx++){const o=(by*bw+bx)*16;bc4Encode(blkTexels(px,w,h,bx,by,0),out,o);bc4Encode(blkTexels(px,w,h,bx,by,1),out,o+8)}return out}
+function decodeCTX1(d,w,h){ // Xbox 360 two-channel 4bpp: bytes G0 R0 G1 R1 + 2-bit indices (after the 16-bit swap)
+  const o=new Uint8ClampedArray(w*h*4),bw=Math.ceil(w/4),bh=Math.ceil(h/4);
+  for(let by=0;by<bh;by++)for(let bx=0;bx<bw;bx++){const b=(by*bw+bx)*8,r0=d[b+1],g0=d[b],r1=d[b+3],g1=d[b+2],idx=(d[b+4]|(d[b+5]<<8)|(d[b+6]<<16)|(d[b+7]<<24))>>>0;
+    const R=[r0,r1,2/3*r0+1/3*r1|0,1/3*r0+2/3*r1|0],G=[g0,g1,2/3*g0+1/3*g1|0,1/3*g0+2/3*g1|0];
+    for(let i=0;i<16;i++){const x=bx*4+(i&3),y=by*4+(i>>2);if(x>=w||y>=h)continue;const s=(idx>>>(2*i))&3,q=(y*w+x)*4;o[q]=R[s];o[q+1]=G[s];o[q+2]=0;o[q+3]=255}}return o}
+function encodeCTX1(px,w,h){const bw=Math.ceil(w/4),bh=Math.ceil(h/4),out=new Uint8Array(bw*bh*8);
+  for(let by=0;by<bh;by++)for(let bx=0;bx<bw;bx++){const o=(by*bw+bx)*8,R=blkTexels(px,w,h,bx,by,0),G=blkTexels(px,w,h,bx,by,1);
+    let rmn=255,rmx=0,gmn=255,gmx=0,mr=0,mg=0,cov=0;for(let i=0;i<16;i++){rmn=Math.min(rmn,R[i]);rmx=Math.max(rmx,R[i]);gmn=Math.min(gmn,G[i]);gmx=Math.max(gmx,G[i]);mr+=R[i]/16;mg+=G[i]/16}
+    for(let i=0;i<16;i++)cov+=(R[i]-mr)*(G[i]-mg);const r0=rmx,r1=rmn,g0=cov>=0?gmx:gmn,g1=cov>=0?gmn:gmx;
+    const pr=[r0,r1,2/3*r0+1/3*r1,1/3*r0+2/3*r1],pg=[g0,g1,2/3*g0+1/3*g1,1/3*g0+2/3*g1];let idx=0;
+    for(let i=15;i>=0;i--){let best=0,bd=1e9;for(let s=0;s<4;s++){const e=(R[i]-pr[s])**2+(G[i]-pg[s])**2;if(e<bd){bd=e;best=s}}idx=(idx*4+best)>>>0}
+    out[o]=g0;out[o+1]=r0;out[o+2]=g1;out[o+3]=r1;out[o+4]=idx&255;out[o+5]=(idx>>>8)&255;out[o+6]=(idx>>>16)&255;out[o+7]=(idx>>>24)&255}return out}
+function decodeXRGB(d,w,h){const o=decodeARGB(d,w,h);for(let i=3;i<o.length;i+=4)o[i]=255;return o}
+function encodeXRGB(px,w,h){const o=encodeARGB(px,w,h);for(let i=0;i<o.length;i+=4)o[i]=0;return o}
+function decodeRGB565BE(d,w,h){const o=new Uint8ClampedArray(w*h*4);for(let i=0;i<w*h;i++){const c=rgb565((d[i*2]<<8)|d[i*2+1]);o[i*4]=c[0];o[i*4+1]=c[1];o[i*4+2]=c[2];o[i*4+3]=255}return o}
+function encodeRGB565BE(px,w,h){const o=new Uint8Array(w*h*2);for(let i=0;i<w*h;i++){const c=to565(px[i*4],px[i*4+1],px[i*4+2]);o[i*2]=c>>8;o[i*2+1]=c&255}return o}
+const halfF=v=>{const e=(v>>10)&31,m=v&1023,s=v&0x8000?-1:1;return e===0?s*m/16777216:e===31?(m?NaN:s*Infinity):s*(1+m/1024)*2**(e-15)};
+function decodeRGBA16F(d,w,h){const o=new Uint8ClampedArray(w*h*4);for(let i=0;i<w*h*4;i++)o[i]=Math.round(Math.min(1,Math.max(0,halfF((d[i*2]<<8)|d[i*2+1])))*255);return o}
+const X360_DEC={DXT1:decodeDXT1,DXT5:decodeDXT5,DXN:decodeDXN,CTX1:decodeCTX1,ARGB:decodeARGB,XRGB:decodeXRGB,RGB565:decodeRGB565BE,RGBA16F:decodeRGBA16F};
+/* RGBA16F holds HDR values above 1, which an 8-bit picture can't carry back: those stay read-only */
+const X360_ENC={DXT1:(p,w,h)=>encodeDXT1(p,w,h),DXT5:(p,w,h)=>encodeDXT5(p,w,h),DXN:encodeDXN,CTX1:encodeCTX1,ARGB:(p,w,h)=>encodeARGB(p,w,h),XRGB:encodeXRGB,RGB565:encodeRGB565BE};
+function x360Decode(raw,inf){const dec=X360_DEC[inf.fmt];if(!dec)throw Error('unknown Xbox 360 texture format code '+inf.code);
+  const lv=x360Levels(inf)[0];return dec(x360GetLevel(inf,raw.subarray(inf.dataOff,inf.dataOff+inf.dataLen),lv),inf.w,inf.h)}
+function x360Encode(px,inf,orig){const enc=X360_ENC[inf.fmt];if(!enc)throw Error(`editing ${inf.fmt} (code ${inf.code}) textures is not supported`);
+  const L=x360Levels(inf);if(L.total!==inf.dataLen)throw Error('Xbox 360 texture layout '+L.total+' does not match the texture data size '+inf.dataLen);
+  const data=orig&&orig.length===inf.dataLen?orig.slice():new Uint8Array(inf.dataLen);let cur=px,cw=inf.w,ch=inf.h;
+  for(const lv of L){x360SetLevel(inf,data,lv,enc(cur,cw,ch));[cur,cw,ch]=halve(cur,cw,ch)}return data}
 async function zInflate(u8){const ds=new DecompressionStream('deflate');return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(ds)).arrayBuffer())}
 async function zDeflate(u8){const cs=new CompressionStream('deflate');return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(cs)).arrayBuffer())}
 async function texRaw(e){return zInflate(e.comp.subarray(4))}
@@ -541,6 +631,7 @@ function decodeDXT5(d,w,h){
 }
 function decodeARGB(d,w,h){const o=new Uint8ClampedArray(w*h*4);for(let i=0;i<w*h;i++){o[i*4]=d[i*4+1];o[i*4+1]=d[i*4+2];o[i*4+2]=d[i*4+3];o[i*4+3]=d[i*4]}return o}
 function decodeTex(raw){const inf=texInfo(raw),d=raw.subarray(inf.dataOff,inf.dataOff+inf.dataLen);
+  if(inf.x360)return {px:x360Decode(raw,inf),inf};
   const px=inf.fmt==='DXT1'?decodeDXT1(d,inf.w,inf.h):inf.fmt==='DXT5'?decodeDXT5(d,inf.w,inf.h):inf.fmt==='ARGB'?decodeARGB(d,inf.w,inf.h):null;
   if(!px)throw Error('unknown texture format code '+inf.code);return {px,inf}}
 const to565=(r,g,b)=>((Math.round(r*31/255)<<11)|(Math.round(g*63/255)<<5)|Math.round(b*31/255));
@@ -572,7 +663,8 @@ function encodeARGB(px,w,h){const o=new Uint8Array(w*h*4);for(let i=0;i<w*h;i++)
 function halve(px,w,h){const nw=Math.max(1,w>>1),nh=Math.max(1,h>>1),o=new Uint8ClampedArray(nw*nh*4);
   for(let y=0;y<nh;y++)for(let x=0;x<nw;x++)for(let k=0;k<4;k++){let s=0,c=0;for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++){const xx=Math.min(w-1,2*x+dx),yy=Math.min(h-1,2*y+dy);s+=px[(yy*w+xx)*4+k];c++}o[(y*nw+x)*4+k]=s/c}
   return [o,nw,nh]}
-function encodeTexData(px,inf){ // full mip chain matching the original data size exactly
+function encodeTexData(px,inf,orig){ // full mip chain matching the original data size exactly (orig: the current data, kept in padding on Xbox 360)
+  if(inf.x360)return x360Encode(px,inf,orig);
   const enc=inf.fmt==='DXT1'?encodeDXT1:inf.fmt==='DXT5'?encodeDXT5:inf.fmt==='ARGB'?encodeARGB:null;if(!enc)throw Error('cannot encode format '+inf.code);
   const parts=[];let total=0,cw=inf.w,ch=inf.h,cur=px;
   while(total<inf.dataLen){const e=enc(cur,cw,ch);parts.push(e);total+=e.length;if(cw===1&&ch===1)break;[cur,cw,ch]=halve(cur,cw,ch)}
