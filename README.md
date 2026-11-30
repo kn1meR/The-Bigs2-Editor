@@ -2,7 +2,7 @@
 
 # The Bigs 2 Editor
 
-**An all-in-one editor for _The Bigs 2_ (PS3, BLUS30280) game files, for use with the RPCS3 emulator.**
+**An all-in-one editor for _The Bigs 2_ game files: the PS3 version (BLUS30280, for the RPCS3 emulator) and the Xbox 360 version (for Xenia, or the PC port [The Bigs 2 Recompiled](https://github.com/mdomangue26/The-Bigs-2-Recompiled)).**
 
 Rosters, lineups, players, ratings, faces, uniforms, ballparks, cameras, power-ups, announcer audio and game text, all in one app. It shows 3D previews built from the game's own models.
 
@@ -101,7 +101,7 @@ The **painter** has a brush, restore-original brush, fill, eraser, text, image p
 | Announcer & audio | Sound mix |
 |---|---|
 | <img src="docs/screenshots/announcer-audio.png" alt="Announcer and audio banks"> | <img src="docs/screenshots/sound-mix.png" alt="Sound mix editor"> |
-| Listen to every recording in the game's ATRAC3 audio banks (PA names, play-by-play, umpire, hecklers, music…), label them, export WAV, mute cues or repoint them. | Edit `audiomixer.txt`. Switch the commentator, PA, hecklers, organ, music or chants off everywhere, or set per-situation volumes in dB. |
+| Listen to every recording in the game's audio banks (ATRAC3 on PS3, XMA on Xbox 360: PA names, play-by-play, umpire, hecklers, music…), label them, export WAV, mute cues or repoint them. | Edit `audiomixer.txt`. Switch the commentator, PA, hecklers, organ, music or chants off everywhere, or set per-situation volumes in dB. |
 
 ### Files & tools
 
@@ -139,6 +139,14 @@ The **painter** has a brush, restore-original brush, fill, eraser, text, image p
 3. Double-click it. It opens in its own window, using the Edge or Chrome already on your PC.
    Windows SmartScreen may warn that the app isn't code-signed. Choose **More info → Run anyway**.
 4. Edit, then press **Save all** (Ctrl+S). Restart the game in RPCS3 to see the changes.
+
+**Xbox 360 version.** The editor also reads and writes the Xbox 360 version's `data` folder. It notices which version it has and shows *Xbox 360 game files* under its name. Everything works the same way, with a few differences:
+
+- Textures are stored in the Xbox 360 GPU's tiled, byte-swapped layout. The editor converts them both ways, including the Xbox 360 normal-map formats (DXN for shirts and pants, CTX1 for caps). The handful of 16-bit float (HDR) stadium textures can be viewed but not edited.
+- Sound banks hold XMA audio instead of ATRAC3. Recordings play and export as WAV. Muting a cue in a bank without silent recordings of its own (such as `paname.big`) adds one short silent XMA packet to that bank.
+- Recording lengths in the sound lists are estimates (marked `~`), because XMA has no fixed bitrate.
+
+For **The Bigs 2 Recompiled**, point the editor at the `game/data` folder: the one next to the portable AppImage or `thebigs2.exe`, or `~/.local/share/thebigs2/game/data` on Linux. A copy of `Bigs2Editor` placed next to the `game` folder finds it on its own. Quit the game before saving, then start it again to see the changes.
 
 **Other platforms.** The same program builds for Linux and macOS (see below). It serves the editor on `127.0.0.1` and opens your default browser.
 
@@ -199,6 +207,7 @@ The Windows icon and manifest come from `winres/` and are compiled into `rsrc_wi
 │   ├── face3d.js            # Face/head preview
 │   ├── imged.js             # Texture painter
 │   ├── atrac3.js            # ATRAC3 audio decoder (port of FFmpeg's, LGPL-2.1+)
+│   ├── xma.js               # XMA audio decoder for the Xbox 360 version (port of FFmpeg's, LGPL-2.1+)
 │   └── style.css            # Theme (colours taken from the game's cover)
 ├── ui/                      # npm project for the interface libraries, bundled by esbuild into web/ui.js + web/ui.css
 │   └── src/                 # main.js (icons, toasts, palette, editor, lists, drag & drop), face.js (face-api), theme.css
@@ -237,7 +246,7 @@ Issues and pull requests are welcome. Discoveries about the game's file formats 
 
 ## License
 
-Bigs 2 Editor is released under the [MIT License](LICENSE), with one exception: `web/atrac3.js` is a port of FFmpeg's ATRAC3 decoder and stays under the [GNU LGPL 2.1 or later](LICENSES/LGPL-2.1.txt).
+Bigs 2 Editor is released under the [MIT License](LICENSE), with two exceptions: `web/atrac3.js` and `web/xma.js` are ports of FFmpeg's ATRAC3 and XMA decoders and stay under the [GNU LGPL 2.1 or later](LICENSES/LGPL-2.1.txt).
 
 The bundled interface libraries keep their own licenses. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

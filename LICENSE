@@ -25,3 +25,11 @@ Exception: web/atrac3.js is a JavaScript port of the ATRAC3 decoder from
 FFmpeg (libavcodec/atrac3.c, atrac.c, atrac3data.h; Copyright (c) 2006-2008
 Maxim Poliakovski, Benjamin Larsson) and is licensed under the GNU Lesser
 General Public License, version 2.1 or later. See LICENSES/LGPL-2.1.txt.
+
+Exception: web/xma.js is a JavaScript port of the XMA part of FFmpeg's WMA Pro
+decoder (libavcodec/wmaprodec.c, wmaprodata.h, wma.c, mdct_template.c and
+libavutil/float_dsp.c; Copyright (c) 2007 Baptiste Coudurier, Benjamin Larsson,
+Ulion; (c) 2008-2011 Sascha Sommer, Benjamin Larsson; (c) 2002-2007 The FFmpeg
+Project; (c) 2002 Fabrice Bellard; 2005 Balatoni Denes; 2006 Loren Merritt) and
+is licensed under the GNU Lesser General Public License, version 2.1 or later.
+See LICENSES/LGPL-2.1.txt.

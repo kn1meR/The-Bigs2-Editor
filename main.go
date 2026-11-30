@@ -154,7 +154,7 @@ func isDataDir(d string) bool {
 // findDataDir looks around the exe: itself, likely children, its parents,
 // and finally a shallow search below it.
 func findDataDir(start string) string {
-	rel := []string{"", "data", "USRDIR/data", "PS3_GAME/USRDIR/data"}
+	rel := []string{"", "data", "USRDIR/data", "PS3_GAME/USRDIR/data", "game/data"}
 	dir := start
 	for up := 0; up < 6; up++ {
 		for _, r := range rel {

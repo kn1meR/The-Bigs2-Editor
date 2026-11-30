@@ -15,7 +15,7 @@ if not os.path.isdir('ui/node_modules'):
     sys.exit('ui/node_modules is missing: run "npm ci" in the ui folder first')
 subprocess.run(['node','build.mjs'],cwd='ui',check=True)
 uicss=open(W+'ui.css').read(); uijs=open(W+'ui.js').read()
-css=open(W+'style.css').read(); core=open(W+'core.js').read(); ie=open(W+'imged.js').read(); f3=open(W+'face3d.js').read(); at3=open(W+'atrac3.js').read(); p3=open(W+'player3d.js').read(); app=open(W+'app.js').read()
+css=open(W+'style.css').read(); core=open(W+'core.js').read(); ie=open(W+'imged.js').read(); f3=open(W+'face3d.js').read(); at3=open(W+'atrac3.js').read(); xma=open(W+'xma.js').read(); p3=open(W+'player3d.js').read(); app=open(W+'app.js').read()
 html=open(W+'index.html').read()
 html=html.replace('<link rel="stylesheet" href="ui.css">','<style>\n'+uicss.replace('</style','<\\/style')+'\n</style>')
 html=html.replace('<script src="ui.js"></script>','<script>\n'+uijs.replace('</script','<\\/script')+'\n</script>')
@@ -24,6 +24,7 @@ html=html.replace('<script src="core.js" id="corejs"></script>','<script id="cor
 html=html.replace('<script src="imged.js"></script>','<script>\n'+ie+'\n</script>')
 html=html.replace('<script src="face3d.js"></script>','<script>\n'+f3+'\n</script>')
 html=html.replace('<script src="atrac3.js"></script>','<script>\n'+at3+'\n</script>')
+html=html.replace('<script src="xma.js"></script>','<script>\n'+xma+'\n</script>')
 html=html.replace('<script src="player3d.js"></script>','<script>\n'+p3+'\n</script>')
 html=html.replace('<script src="app.js"></script>','<script>\n'+app+'\n</script>')
 open('build/bigs2-editor-browser.html','w').write(html)
@@ -229,8 +230,8 @@ New in 1.2: Announcer & audio. Listen to the announcer's recordings (PA names,
 play-by-play, umpire, hecklers...), label them, export WAV, and make a cue play a
 different recording (only audio/cache.big changes).
 
-The ATRAC3 audio decoder (atrac3.js inside the app) is a port of FFmpeg's
-decoder and is licensed under the GNU LGPL 2.1 or later.
+The ATRAC3 and XMA audio decoders (atrac3.js and xma.js inside the app) are ports
+of FFmpeg's decoders and are licensed under the GNU LGPL 2.1 or later.
 The interface uses Web Awesome (MIT), Lucide icons (ISC), Fuse.js (Apache 2.0),
 CodeMirror (MIT), tinykeys (MIT), TanStack Virtual (MIT), SortableJS (MIT)
 and face-api with TensorFlow.js (MIT / Apache 2.0); their license notices are kept at the

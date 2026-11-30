@@ -56,7 +56,7 @@ self.onmessage=async e=>{const {id,op}=e.data;try{
      self.postMessage({id,kind:'tex',inf:d.inf,px:d.px,w:d.inf.w,h:d.inf.h,raw},[d.px.buffer,raw.buffer]);return}
    let txt=raw.length<4000000;for(let i=0;i<Math.min(raw.length,256)&&txt;i++){const c=raw[i];if(!(c===9||c===10||c===13||(c>=32&&c<127)))txt=false}
    self.postMessage({id,kind:txt?'text':'bin',raw},[raw.buffer]);return}
- if(op==='encode'){const {raw,inf,px}=e.data;const data=encodeTexData(px,inf),r2=raw.slice();r2.set(data,inf.dataOff);const comp=await packRaw(r2);
+ if(op==='encode'){const {raw,inf,px}=e.data;const data=encodeTexData(px,inf,raw.subarray(inf.dataOff,inf.dataOff+inf.dataLen)),r2=raw.slice();r2.set(data,inf.dataOff);const comp=await packRaw(r2);
    const d=decodeTex(r2);self.postMessage({id,comp,raw:r2,px:d.px},[comp.buffer,d.px.buffer]);return}
  if(op==='inflate'){const raw=await zInflate(e.data.comp.subarray(4));self.postMessage({id,raw},[raw.buffer]);return}
  if(op==='pack'){const comp=await packRaw(e.data.raw);self.postMessage({id,comp},[comp.buffer]);return}
@@ -1336,12 +1336,22 @@ function nameCallGuess(pid,sids,known){const pids=S.f.players.meta.offs.map(o=>r
   const w=Math.max(3,Math.min(30,Math.round(2+gap*.25))),taken=new Set(Object.values(known)),out=[];
   for(let i=Math.max(0,Math.floor(pred-w));i<=Math.min(sids.length-1,Math.ceil(pred+w));i++)if(!taken.has(sids[i]))out.push([sids[i],Math.abs(i-pred)]);
   return out.sort((a,b)=>a[1]-b[1]).map(a=>a[0])}
+/* a record's last two words: PS3 has 0 and the size again; Xbox 360 has the play region in samples (384 and the decoded length
+   in stereo banks, 0 and 0 in mono ones), so a re-pointed cue takes them from the source recording's own record */
+function cueTail(b,put,src){if(b.info.stride<24)return;if(!AUD_XMA)return put(20,src.size);
+  const q=src.play?null:b.info.recs.find(x=>x.off===src.off&&x.size===src.size),pl=src.play||(q?[q.p4,q.p5]:[0,0]);put(16,pl[0]);put(20,pl[1])}
 function cueRepoint(a,b,r,src){const comp=a.t.ents[b.k].comp;if(a.orig[b.k]===comp)a.orig[b.k]=comp.slice();const old=comp.slice(r.o+4,r.o+b.info.stride),wasEd=a.edited.has(b.k);
-  const put=(o,v)=>comp.set(be32(v),r.o+o);put(4,src.off);put(8,src.size);put(12,src.fmt);if(b.info.stride>=24)put(20,src.size);
+  const put=(o,v)=>comp.set(be32(v),r.o+o);put(4,src.off);put(8,src.size);put(12,src.fmt);cueTail(b,put,src);
   const same=a.orig[b.k].every((v,i)=>v===comp[i]);if(same)a.edited.delete(b.k);else a.edited.add(b.k);
   S.undo.push({label:'cache.big',undo:()=>{comp.set(old,r.o+4);if(!wasEd)a.edited.delete(b.k);else a.edited.add(b.k)}});renderTop()}
+/* XMA banks: a whole recording that decodes to silence (pa.big and announce.big keep some; the name banks don't) */
+async function xmaSilentRec(b){if(b.xmaSilent!==undefined)return b.xmaSilent;const recs=b.info.recs.filter(r=>recInfo(r.fmt).xma&&r.size>0&&r.size<=8192).sort((x,y)=>x.off-y.off).slice(0,300);
+  for(const r of recs){try{const f=recInfo(r.fmt),d=await FS.range(b.data,r.off,r.size),pcm=XMA.decode(d,f.ch,f.rate);let pk=0;for(const c of pcm)for(const v of c)if(Math.abs(v)>pk)pk=Math.abs(v);
+    if(pcm[0].length>=.1*XMA.stdRate(f.rate)&&pk<1e-4)return b.xmaSilent={off:r.off,size:r.size,fmt:r.fmt}}catch(_){}}
+  return b.xmaSilent=null}
 /* ---------- muting a cue: point it at a short run of silent ATRAC3 frames that already exist in the bank (no audio data is written) ---------- */
 async function silentClip(b){if(b.silent)return b.silent;if(!b.data)throw Error(b.label+'.big was not found in the audio folder');
+  if(AUD_XMA){const r=await xmaSilentRec(b);if(r)return b.silent=r;throw Error('no silent recording was found in '+b.label+'.big (the desktop app adds one)')}
   const recs=b.info.recs.filter(r=>recInfo(r.fmt).atrac&&r.size>0).slice(0,120);
   const scan=async(r,th,tail)=>{const f=recInfo(r.fmt),fb=192*f.ch,tot=Math.floor(r.size/fb),nf=Math.min(tot,28);if(nf<4)return null;
     const start=tail?r.off+(tot-nf)*fb:r.off,bytes=await FS.range(b.data,start,nf*fb);if(!bytes||bytes.length<nf*fb)return null;
@@ -2149,23 +2159,33 @@ const AUD={bank:'paname.$$$',q:'',show:300,only:false,ctx:null,src:null,playing:
 function audLabels(){try{return JSON.parse(localStorage.getItem('b2e.audioLabels')||'{}')}catch(_){return {}}}
 function audSaveLabels(L){try{localStorage.setItem('b2e.audioLabels',JSON.stringify(L))}catch(_){}}
 function parseBank(comp){if(getStr(comp,0,4)!=='$GIB')return null;const n=rd32(comp,12);if(!n)return {n:0,stride:24,recs:[]};const stride=Math.floor((comp.length-16)/n);if(stride<20)return null;
-  const recs=[];for(let i=0;i<n;i++){const o=16+i*stride;recs.push({i,o,hash:rd32(comp,o),off:rd32(comp,o+4),size:rd32(comp,o+8),fmt:rd32(comp,o+12)})}return {n,stride,recs}}
+  const recs=[];for(let i=0;i<n;i++){const o=16+i*stride;recs.push({i,o,hash:rd32(comp,o),off:rd32(comp,o+4),size:rd32(comp,o+8),fmt:rd32(comp,o+12),p4:stride>=24?rd32(comp,o+16):0,p5:stride>=24?rd32(comp,o+20):0})}return {n,stride,recs}}
 async function audioState(){if(S.aud)return S.aud;if(!FS.has(CACHE_P))return null;const a=await archiveFor(CACHE_P);if(!a)return null;
   const banks=a.t.ents.map((e,k)=>({k,name:e.name,label:e.name.replace(/\.\$\$\$$/,''),info:parseBank(e.comp)})).filter(b=>b.info);
   /* if cache.big was already changed and saved, read the backed-up original so re-pointed cues still show what they replaced */
   if(NATIVE){try{const r=await fetch('/api/original?p='+encodeURIComponent(CACHE_P),{headers:{'X-Token':TOKEN}});if(r.ok){const t=parseTexFile(new Uint8Array(await r.arrayBuffer()));
     for(const b of banks){const e=t.ents.find(x=>x.name===b.name),o=e&&parseBank(e.comp);if(!o)continue;const byHash=new Map(o.recs.map(x=>[x.hash,x]));
-      b.info.recs.forEach(r2=>{const q=byHash.get(r2.hash);if(q){r2.off=q.off;r2.size=q.size;r2.fmt=q.fmt}})}}}catch(_){}}
+      b.info.recs.forEach(r2=>{const q=byHash.get(r2.hash);if(q){r2.off=q.off;r2.size=q.size;r2.fmt=q.fmt;r2.p4=q.p4;r2.p5=q.p5}})}}}catch(_){}}
   for(const b of banks){const want=b.label+'.big',f=S.files.find(x=>x.p==='audio/'+want)||S.files.find(x=>x.p.toLowerCase().endsWith('/'+want.toLowerCase()));b.data=f?f.p:null}
+  await detectPlatform();
   return S.aud={a,banks}}
+/* Xbox 360 or PS3 data? The sound banks' own index names the recordings <n>.xma or <n>.msf (textures carry it in their header too) */
+async function detectPlatform(){if(S.platform)return S.platform;
+  for(const f of S.files){if(!/^audio\/[^/]+\.big$/i.test(f.p)||/^audio\/cache\.big$/i.test(f.p))continue;
+    try{const h=await FS.range(f.p,0,24);if(le32(h,0)!==0x01020304)continue;const t=parseToc(await FS.range(f.p,0,le32(h,4)));
+      if(t&&t.ents.some(e=>/\.(xma|msf)$/i.test(e.name))){AUD_XMA=t.ents.some(e=>/\.xma$/i.test(e.name));return S.platform=AUD_XMA?'x360':'ps3'}}catch(_){}}
+  return 'ps3'} // no sound bank (yet, in browser mode): PS3 rules, asked again next time
 function bankFiles(b){if(b.filesP)return b.filesP;if(!b.data)return Promise.resolve(null);
   return b.filesP=(async()=>{if(NATIVE){try{const r=await fetch('/api/original?p='+encodeURIComponent(b.data),{headers:{'X-Token':TOKEN}});if(r.ok){const t=parseToc(new Uint8Array(await r.arrayBuffer()));if(t)return new Map(t.ents.map(e=>[e.off,e.name]))}}catch(_){}}
     const x=await readIndex(b.data);const m=new Map();x.ents.forEach(e=>m.set(e.off,e.name));return m})().catch(()=>{b.filesP=null;return null})}
 const recNow=(a,b,r)=>{const c=a.t.ents[b.k].comp;return {off:rd32(c,r.o+4),size:rd32(c,r.o+8),fmt:rd32(c,r.o+12)}};
 const recRate=fmt=>{const r=fmt>>>5;return r>=8000&&r<=96000?r:48000};
-/* low 5 bits of the format word: bit 0 = ATRAC3, bits 2-4 = channels (9 stereo ATRAC3, 5 mono ATRAC3, 4 mono other codec) */
-const recInfo=fmt=>{const lo=fmt&31;return {atrac:(lo&1)===1,ch:(lo>>2)||1,rate:recRate(fmt)}};
-const recSecs=(size,fmt)=>{const f=recInfo(fmt);return f.atrac?Math.floor(size/(192*f.ch))*1024/f.rate:size/(2*f.ch*f.rate)};
+/* low 5 bits of the format word: bit 0 = ATRAC3, bits 2-4 = channels (9 stereo ATRAC3, 5 mono ATRAC3, 4 mono other codec).
+   Xbox 360 banks (entries named <n>.xma) use bit 0 for XMA2 instead: 2048-byte packets, no header (see audioState). */
+let AUD_XMA=false;
+const recInfo=fmt=>{const lo=fmt&31,c=(lo&1)===1;return {atrac:c&&!AUD_XMA,xma:c&&AUD_XMA,ch:(lo>>2)||1,rate:recRate(fmt)}};
+/* XMA has no fixed bitrate: about 0.2 bytes per sample and channel in these banks, so XMA lengths in lists are estimates */
+const recSecs=(size,fmt)=>{const f=recInfo(fmt);return f.xma?size/(.2*f.ch*f.rate):f.atrac?Math.floor(size/(192*f.ch))*1024/f.rate:size/(2*f.ch*f.rate)};
 /* ---------- MSF (PS3 audio) aware decoding: each recording in a bank is a .msf file with a 0x40-byte big-endian header ---------- */
 const rb32=(b,o)=>((b[o]<<24)|(b[o+1]<<16)|(b[o+2]<<8)|b[o+3])>>>0;
 const wb32=(b,o,v)=>{b[o]=v>>>24&255;b[o+1]=v>>>16&255;b[o+2]=v>>>8&255;b[o+3]=v&255};
@@ -2188,6 +2208,7 @@ async function decodeRec(bytes,fmt,onProgress){const m=msfInfo(bytes),f=recInfo(
     if(m.codec===3)return {ch:decodePSX(d,m.ch),rate:m.rate};
     if(m.codec<=6)return {ch:await ATRAC3.decodeAsync(d,m.ch,AT3_UNIT[m.codec-4],onProgress),rate:m.rate};
     AUD.ctx=AUD.ctx||new (window.AudioContext||window.webkitAudioContext)();const ab=await AUD.ctx.decodeAudioData(d.slice().buffer);return {ch:[...Array(ab.numberOfChannels)].map((_,i)=>ab.getChannelData(i)),rate:ab.sampleRate}}
+  if(f.xma)return {ch:await XMA.decodeAsync(bytes,f.ch,f.rate,onProgress),rate:XMA.stdRate(f.rate)};
   if(f.atrac)return {ch:await ATRAC3.decodeAsync(bytes,f.ch,192,onProgress),rate:f.rate};
   if((bytes[0]===0xff&&(bytes[1]&0xe0)===0xe0)||getStr(bytes,0,3)==='ID3'||getStr(bytes,0,4)==='RIFF'){AUD.ctx=AUD.ctx||new (window.AudioContext||window.webkitAudioContext)();
     const ab=await AUD.ctx.decodeAudioData(bytes.slice().buffer);return {ch:[...Array(ab.numberOfChannels)].map((_,i)=>ab.getChannelData(i)),rate:ab.sampleRate}}
@@ -2211,6 +2232,11 @@ async function bankOrigNames(b){if(b.origNames)return b.origNames;let m=null;
   if(!m){const f=await bankFiles(b);m=f||new Map()}return b.origNames=m}
 /* a short silent .msf in the same codec as the bank (header copied from one of its own files, marked so it is found again) */
 async function silentMsf(b){if(b.silentMsf)return b.silentMsf;if(!b.data)throw Error(b.label+'.big was not found in the audio folder');
+  /* Xbox 360: point at a silent recording of the bank's own, else add one packet of silent XMA frames in the bank's most common format */
+  if(AUD_XMA){const r=await xmaSilentRec(b);if(r)return b.silentMsf={existing:r,bytes:null,fmt:r.fmt};
+    const cnt=new Map();for(const x of b.info.recs)if(recInfo(x.fmt).xma)cnt.set(x.fmt,(cnt.get(x.fmt)||0)+1);const top=[...cnt].sort((x,y)=>y[1]-x[1])[0];if(!top)throw Error(b.label+'.big has no XMA recordings');
+    const f=recInfo(top[0]),bytes=XMA.silence(f.ch,f.rate,.25),tpl=b.info.recs.find(x=>x.fmt===top[0]&&x.p5);
+    return b.silentMsf={bytes,fmt:top[0],play:tpl?[tpl.p4,(bytes[0]>>2)*512-tpl.p4]:[0,0]}}
   /* best: the banks keep fully blank placeholder recordings (every ATRAC3 unit zero after its header byte); point at one of those, nothing is added */
   const byOff=b.info.recs.filter(r=>r.size>0).slice().sort((x,y)=>x.off-y.off);
   for(const r of byOff.slice(0,240)){try{const f=recInfo(r.fmt);if(!f.atrac)continue;const fb=192*f.ch,tot=Math.floor(r.size/fb);if(tot<5||tot>40)continue;
@@ -2233,16 +2259,17 @@ async function silentMsf(b){if(b.silentMsf)return b.silentMsf;if(!b.data)throw E
   throw Error('no silent stretch was found in '+b.label+'.big')}
 async function bpEnsureTail(st){if(st.tailOff!=null)return;const b=st.b,s=await silentMsf(b);
   // already added in an earlier session? our clip sits in the last 2 KB block and carries a marker
-  const last=Math.floor((st.size0-1)/2048)*2048;if(last>=st.H){try{const t=await FS.range(st.p,last,0x40);if(t.length===0x40&&String.fromCharCode(...t.slice(0x34,0x3e))==='B2ESILENCE'){st.tailOff=last;st.tailLen=0x40+rb32(t,12);st.tailFmt=s.fmt;st.saved=true;return}}catch(_){}}
+  const last=Math.floor((st.size0-1)/2048)*2048;if(last>=st.H&&AUD_XMA){try{const t=await FS.range(st.p,last,2048);if(t.length===2048&&String.fromCharCode(...t.slice(XMA.MARK_AT))===XMA.MARK){st.tailOff=last;st.tailLen=2048;st.tailFmt=s.fmt;st.tailPlay=s.play;st.saved=true;return}}catch(_){}}
+  else if(last>=st.H){try{const t=await FS.range(st.p,last,0x40);if(t.length===0x40&&String.fromCharCode(...t.slice(0x34,0x3e))==='B2ESILENCE'){st.tailOff=last;st.tailLen=0x40+rb32(t,12);st.tailFmt=s.fmt;st.saved=true;return}}catch(_){}}
   const prev=bpToc(st).ents.find(e=>e.size===s.bytes.length&&e.off%2048===0&&e.off+e.size>=st.size0-2048&&e.off>=st.size0-s.bytes.length-2048);
-  if(prev){st.tailOff=prev.off;st.tailLen=prev.size;st.tailFmt=s.fmt;st.saved=true;return}
-  st.tailOff=Math.ceil(st.size0/2048)*2048;st.tail=s.bytes;st.tailLen=s.bytes.length;st.tailFmt=s.fmt;st.saved=false}
+  if(prev){st.tailOff=prev.off;st.tailLen=prev.size;st.tailFmt=s.fmt;st.tailPlay=s.play;st.saved=true;return}
+  st.tailOff=Math.ceil(st.size0/2048)*2048;st.tail=s.bytes;st.tailLen=s.bytes.length;st.tailFmt=s.fmt;st.tailPlay=s.play;st.saved=false}
 function bpSetEntry(st,e,size,off){const snap=st.cur.slice();wl32(st.cur,e.eo+4,size);wl32(st.cur,e.eo+8,off);const end=st.tailOff!=null?st.tailOff+st.tailLen:0;if(end>le32(st.cur,8))wl32(st.cur,8,end);
   S.undo.push({label:st.label,undo:()=>{st.cur.set(snap)}})}
 async function muteCue(st0,b,r){if(!NATIVE){const s=await silentClip(b);cueRepoint(st0.a,b,r,s);return 'cache'}
   const st=await bankPatch(b),names=await bankOrigNames(b),nm=names.get(r.off);const t=bpToc(st),e=nm&&t.byName.get(nm.toLowerCase());
   const sil=await silentMsf(b);if(sil.existing){const x=sil.existing;if(e)bpSetEntry(st,e,x.size,x.off);cueRepoint(st0.a,b,r,x);renderTop();return e?'both':'cache'}
-  await bpEnsureTail(st);if(e)bpSetEntry(st,e,st.tailLen,st.tailOff);cueRepoint(st0.a,b,r,{off:st.tailOff,size:st.tailLen,fmt:st.tailFmt});renderTop();return e?'both':'cache'}
+  await bpEnsureTail(st);if(e)bpSetEntry(st,e,st.tailLen,st.tailOff);cueRepoint(st0.a,b,r,{off:st.tailOff,size:st.tailLen,fmt:st.tailFmt,play:st.tailPlay});renderTop();return e?'both':'cache'}
 async function unmuteCue(st0,b,r){cueRepoint(st0.a,b,r,{off:r.off,size:r.size,fmt:r.fmt});if(!NATIVE)return;
   const st=await bankPatch(b),names=await bankOrigNames(b),nm=names.get(r.off),t=bpToc(st),e=nm&&t.byName.get(nm.toLowerCase());if(e&&(e.off!==r.off||e.size!==r.size))bpSetEntry(st,e,r.size,r.off);renderTop()}
 /* is the bank's own index muted for this cue too? (1.7.2 only changed cache.big) */
@@ -2283,9 +2310,9 @@ async function renderAudio(){
      <button id="aExpL" class="ghost">Export labels</button><button id="aImpL" class="ghost">Import labels</button></div>
     <div class="arow hd" style="margin-top:8px;border:1px solid #1b3147;border-bottom:0;border-radius:10px 10px 0 0"><span></span><span>Recording</span><span>Length</span><span>Label</span><span>Use audio of</span></div>
     <div id="arows" data-sk="arows" class="vlbox" style="margin-top:0;border-radius:0 0 10px 10px;height:calc(100vh - 380px)"></div>
-    <p class="tag" style="margin-top:6px">${list.length} of ${b.info.n} shown. ATRAC3 audio is decoded by a port of FFmpeg’s decoder (LGPL).</p></div></div>`);
+    <p class="tag" style="margin-top:6px">${list.length} of ${b.info.n} shown. ${AUD_XMA?'XMA':'ATRAC3'} audio is decoded by a port of FFmpeg’s decoder (LGPL).</p></div></div>`);
   const rec=i=>b.info.recs[i];
-  const arow=k=>{const x=list[k];return `<div class="arow${x.changed?' ch':''}" data-ri="${x.r.i}"><span><button data-play="${x.r.i}" class="ghost" style="padding:2px 10px" title="Play">▶</button></span><span><b>${esc(x.n)}</b></span><span class="tag">${fmtSecs(recSecs(x.now.size,x.now.fmt))}</span>
+  const arow=k=>{const x=list[k];return `<div class="arow${x.changed?' ch':''}" data-ri="${x.r.i}"><span><button data-play="${x.r.i}" class="ghost" style="padding:2px 10px" title="Play">▶</button></span><span><b>${esc(x.n)}</b></span><span class="tag">${(AUD_XMA?'~':'')+fmtSecs(recSecs(x.now.size,x.now.fmt))}</span>
       <span><input data-lab="${esc(x.n)}" value="${esc(BL[x.n]||'')}" placeholder="—"></span>
       <span>${x.changed?`${cueMuted(x.now,x.r)?'<span class="ncmuted">🔇 muted</span>':`<span class="ok">plays <b>${esc(x.src)}</b></span>`} <button data-rev="${x.r.i}" class="ghost">${cueMuted(x.now,x.r)?'Unmute':'Revert'}</button>`:`<span class="row" style="gap:4px;flex-wrap:nowrap"><input data-use="${x.r.i}" placeholder="number" style="max-width:96px"><button data-mute="${x.r.i}" class="ghost" title="Mute: play a moment of silence instead">Mute</button><button data-wav="${x.r.i}" class="ghost" title="Save as WAV">WAV</button></span>`}</span></div>`};
   const box=$('#arows');UI.vlist(box,{key:'aud',count:list.length,estimate:()=>41,render:arow});const asv=SC[skey('arows')];if(asv)box.scrollTop=asv;
@@ -2293,7 +2320,7 @@ async function renderAudio(){
   $('#aq2').oninput=e=>{AUD.q=e.target.value;resetList('arows');const pos=e.target.selectionStart;renderAudio().then(()=>{const n=$('#aq2');if(n){n.focus();n.setSelectionRange(pos,pos)}})};
   $('#aonly').onchange=e=>{AUD.only=e.target.checked;renderAudio()};
   const setRec=(r,src)=>{const comp=a.t.ents[b.k].comp;if(a.orig[b.k]===comp)a.orig[b.k]=comp.slice();const old=comp.slice(r.o+4,r.o+b.info.stride),wasEd=a.edited.has(b.k);
-    const put=(o,v)=>comp.set(be32(v),r.o+o);put(4,src.off);put(8,src.size);put(12,src.fmt);if(b.info.stride>=24)put(20,src.size);
+    const put=(o,v)=>comp.set(be32(v),r.o+o);put(4,src.off);put(8,src.size);put(12,src.fmt);cueTail(b,put,src);
     const same=a.orig[b.k].every((v,i)=>v===comp[i]);if(same)a.edited.delete(b.k);else a.edited.add(b.k);
     S.undo.push({label:'cache.big',desc:`${b.label} cue ${origNum.get(r.i)} ${src.off===r.off?'back to its own recording':'plays another recording'}`,undo:()=>{comp.set(old,r.o+4);if(!wasEd)a.edited.delete(b.k);else a.edited.add(b.k)}});renderTop();renderAudio()};
   box.addEventListener('click',async e=>{const bt=e.target.closest('button');if(!bt)return;
@@ -2433,12 +2460,13 @@ function renderHelp(){
 
 /* ======================= loading ======================= */
 async function loadGame(){
-  S.f={};S.tex={};S.txt={};S.musicL=null;S.undo=[];S.str=null;S.ftbl=null;S.mesh={};delete S.ann;delete S.aud;MV.cache={cont:{},models:{},wrapped:{},skin:null};MV.sig='';thumbCache.clear();
+  S.f={};S.tex={};S.txt={};S.musicL=null;S.undo=[];S.str=null;S.ftbl=null;S.mesh={};delete S.ann;delete S.aud;delete S.platform;AUD_XMA=false;MV.cache={cont:{},models:{},wrapped:{},skin:null};MV.sig='';thumbCache.clear();
   await refreshListing();
   const tasks=DBK.map(async k=>{const p=`database/${k}.bcd`;if(!FS.has(p))return;try{openDb(p,await FS.read(p))}catch(e){toast(`<b>${esc(p)}:</b> ${esc(e.message)}`,8000)}});
   tasks.push((async()=>{if(FS.has('frontend/globstr.bcs')){try{const b=await FS.read('frontend/globstr.bcs'),L=parseStrings(b);S.str={p:'frontend/globstr.bcs',name:'globstr.bcs',L,base:L.map(x=>x.s)}}catch(e){toast('globstr.bcs: '+esc(e.message))}}})());
   tasks.push((async()=>{if(FS.has('system/filetbl.txt')){const t=new TextDecoder().decode(await FS.read('system/filetbl.txt'));S.ftbl={p:'system/filetbl.txt',text:t,orig:t}}})());
   await Promise.all(tasks);
+  if(NATIVE){await detectPlatform();$('#brandSub').textContent=S.platform==='x360'?'Xbox 360 game files':'PS3 game files'}
   $('#foot').innerHTML=NATIVE?`v${esc(S.info.version)} · ${S.files.length} game files`:'Browser mode';if(NATIVE&&S.info)$('#foot').title=S.info.dataDir||'';
   renderNav();render();
 }
